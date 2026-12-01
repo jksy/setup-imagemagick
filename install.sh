@@ -66,6 +66,7 @@ emit_outputs() {
   local prefix="$1"
   local magick_path="$2"
   local verified="$3"
+  local variant="$4"
   local output_file="${GITHUB_OUTPUT:-}"
 
   if [[ -z "$output_file" ]]; then
@@ -79,6 +80,7 @@ emit_outputs() {
     echo "pkg-config-path=$prefix/lib/pkgconfig"
     echo "magick-path=$magick_path"
     echo "attestation-verified=$verified"
+    echo "variant=$variant"
   } >>"$output_file"
 }
 
@@ -167,6 +169,16 @@ INSTALL_PREFIX="${INPUT_INSTALL_PREFIX:-$DEFAULT_PREFIX}"
 ADD_TO_PATH="${INPUT_ADD_TO_PATH:-true}"
 EXPORT_ENV="${INPUT_EXPORT_ENV:-true}"
 VERIFY_ATTESTATION="${INPUT_VERIFY_ATTESTATION:-true}"
+VARIANT="$(to_lower "${INPUT_VARIANT:-default}")"
+
+case "$VARIANT" in
+  ""|default) VARIANT="default" ;;
+  no-openmp) ;;
+  *)
+    echo "::error::Unsupported variant: ${INPUT_VARIANT} (supported: default, no-openmp)" >&2
+    exit 1
+    ;;
+esac
 
 if [[ -n "${INPUT_FAIL_IF_MISSING:-}" ]]; then
   echo "::warning::fail-if-missing is deprecated and ignored; a missing release asset always fails. It will be removed in a future release."
@@ -216,6 +228,13 @@ for required in IMAGEMAGICK_VERSION IMAGEMAGICK_INSTALL_BASE; do
   fi
 done
 
+# Installers from older tags ignore IMAGEMAGICK_VARIANT and would silently
+# install the default (OpenMP-enabled) build.
+if [[ "$VARIANT" != "default" ]] && ! grep -q "IMAGEMAGICK_VARIANT" "$installer"; then
+  echo "::error::The installer of $TAG does not support variant $VARIANT. Use a newer version." >&2
+  exit 1
+fi
+
 verify_env="0"
 verified="false"
 if is_true "$VERIFY_ATTESTATION"; then
@@ -237,6 +256,7 @@ installer_env=(
   "IMAGEMAGICK_VERSION=$TAG"
   "IMAGEMAGICK_INSTALL_BASE=$stage_base"
   "IMAGEMAGICK_VERIFY_ATTESTATION=$verify_env"
+  "IMAGEMAGICK_VARIANT=$VARIANT"
   "GITHUB_TOKEN=${INPUT_GITHUB_TOKEN:-}"
 )
 # Root lets the installer add missing runtime packages (libgomp, jq, ...).
@@ -258,11 +278,18 @@ if [[ ! -x "$MAGICK_PATH" ]]; then
   exit 1
 fi
 
+# The Features line lists OpenMP only when ImageMagick was built with it.
+features="$(LD_LIBRARY_PATH="$INSTALL_PREFIX/lib:${LD_LIBRARY_PATH:-}" "$MAGICK_PATH" -version | grep -i '^Features' || true)"
+if [[ "$VARIANT" == "no-openmp" ]] && grep -qw OpenMP <<<"$features"; then
+  echo "::error::variant no-openmp was requested, but the installed ImageMagick has OpenMP enabled ($features)" >&2
+  exit 1
+fi
+
 rewrite_pkgconfig_prefix "$INSTALL_PREFIX" "$staged"
 log_rpath_related_info "$INSTALL_PREFIX/lib"
 install_ghostscript_if_missing
 append_env_if_requested "$INSTALL_PREFIX" "$ADD_TO_PATH" "$EXPORT_ENV"
-emit_outputs "$INSTALL_PREFIX" "$MAGICK_PATH" "$verified"
+emit_outputs "$INSTALL_PREFIX" "$MAGICK_PATH" "$verified" "$VARIANT"
 
 LD_LIBRARY_PATH="$INSTALL_PREFIX/lib:${LD_LIBRARY_PATH:-}" "$MAGICK_PATH" -version
 

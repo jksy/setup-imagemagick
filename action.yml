@@ -22,6 +22,10 @@ inputs:
     description: "GitHub token used for the GitHub API calls of the installer (raises the rate limit)"
     required: false
     default: "${{ github.token }}"
+  variant:
+    description: "Build variant: default (OpenMP enabled) or no-openmp (built with --disable-openmp)"
+    required: false
+    default: "default"
   verify-attestation:
     description: "Verify the build provenance attestation of the release asset before installing it (requires gh)"
     required: false
@@ -50,6 +54,9 @@ outputs:
   attestation-verified:
     description: "Whether the build provenance attestation was verified (true / false)"
     value: "${{ steps.install.outputs.attestation-verified }}"
+  variant:
+    description: "Installed build variant (default / no-openmp)"
+    value: "${{ steps.install.outputs.variant }}"
 
 runs:
   using: "composite"
@@ -63,6 +70,7 @@ runs:
         INPUT_EXPORT_ENV: ${{ inputs.export-env }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
         INPUT_VERIFY_ATTESTATION: ${{ inputs.verify-attestation }}
+        INPUT_VARIANT: ${{ inputs.variant }}
         INPUT_FAIL_IF_MISSING: ${{ inputs.fail-if-missing }}
       run: |
         "$GITHUB_ACTION_PATH/install.sh"
