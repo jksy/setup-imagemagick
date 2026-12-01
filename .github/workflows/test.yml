@@ -15,6 +15,17 @@ jobs:
         # ubuntu-26.04 runner images are still in public preview.
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
         use-custom-prefix: [false, true]
+        variant: [default]
+        include:
+          - os: ubuntu-22.04
+            use-custom-prefix: false
+            variant: no-openmp
+          - os: ubuntu-24.04
+            use-custom-prefix: false
+            variant: no-openmp
+          - os: ubuntu-26.04
+            use-custom-prefix: false
+            variant: no-openmp
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -51,6 +62,30 @@ jobs:
           version: ${{ steps.version.outputs.version }}
           github-token: ${{ github.token }}
           install-prefix: ${{ matrix.use-custom-prefix && format('{0}/imagemagick-custom', runner.temp) || '' }}
+          variant: ${{ matrix.variant }}
+
+      - name: Check variant
+        shell: bash
+        env:
+          EXPECTED_VARIANT: ${{ matrix.variant }}
+          ACTUAL_VARIANT: ${{ steps.setup-imagemagick.outputs.variant }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTUAL_VARIANT" != "$EXPECTED_VARIANT" ]]; then
+            echo "::error::Unexpected variant output. expected=$EXPECTED_VARIANT actual=$ACTUAL_VARIANT"
+            exit 1
+          fi
+          features="$(magick -version | grep -i '^Features')"
+          echo "$features"
+          if [[ "$EXPECTED_VARIANT" == "no-openmp" ]]; then
+            if grep -qw OpenMP <<<"$features"; then
+              echo "::error::OpenMP is enabled in the no-openmp variant"
+              exit 1
+            fi
+          elif ! grep -qw OpenMP <<<"$features"; then
+            echo "::error::OpenMP is not enabled in the default variant"
+            exit 1
+          fi
 
       - name: Check attestation was verified
         shell: bash
