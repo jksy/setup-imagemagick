@@ -173,7 +173,7 @@ jobs:
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1.348.0
         with:
-          ruby-version: "4.0.10"
+          ruby-version: "4.1.0"
           bundler-cache: false
 
       - name: Check RMagick install
